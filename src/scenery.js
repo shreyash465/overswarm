@@ -70,12 +70,15 @@ export class SceneryManager {
 
   _tower(x, z, s, m) {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4 * s, 4.5 * s, 1.4 * s), m.rock);
-    body.position.y = 2.25 * s;
-    g.add(body);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75 * s, 0.9 * s, 4.6 * s, 20), m.rock);
+    body.position.y = 2.3 * s;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.76 * s, 16, 12), m.rock);
+    cap.position.y = 4.6 * s;
+    g.add(body, cap);
     for (let i = 0; i < 3; i++) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.12 * s, 1.5 * s), i % 2 ? m.a : m.b);
-      strip.position.y = (0.9 + i * 1.3) * s;
+      const strip = new THREE.Mesh(new THREE.TorusGeometry(0.84 * s, 0.08 * s, 8, 22), i % 2 ? m.a : m.b);
+      strip.rotation.x = Math.PI / 2;
+      strip.position.y = (1.0 + i * 1.3) * s;
       g.add(strip);
     }
     g.position.set(x, 0, z);
@@ -84,7 +87,7 @@ export class SceneryManager {
 
   _ring(x, z, s, m) {
     const g = new THREE.Group();
-    const r = new THREE.Mesh(new THREE.TorusGeometry(1.1 * s, 0.12 * s, 8, 24), m.a);
+    const r = new THREE.Mesh(new THREE.TorusGeometry(1.1 * s, 0.14 * s, 12, 28), m.a);
     r.rotation.x = Math.PI / 2.4;
     g.add(r);
     g.position.set(x, 2.5 + (z % 3), z);
@@ -94,11 +97,11 @@ export class SceneryManager {
 
   _monolith(x, z, s, m) {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.2 * s, 4 * s, 1.2 * s), m.rock);
-    body.position.y = 2 * s;
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 1.6 * s, 4), m.crystal);
-    spire.position.y = 4.8 * s;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.3 * s, 0.08 * s, 8, 28), m.halo);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62 * s, 0.78 * s, 4.0 * s, 18), m.rock);
+    body.position.y = 2.0 * s;
+    const spire = new THREE.Mesh(new THREE.SphereGeometry(0.64 * s, 16, 12), m.crystal);
+    spire.position.y = 4.2 * s;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.3 * s, 0.09 * s, 10, 28), m.halo);
     halo.position.y = 3 * s;
     halo.rotation.x = Math.PI / 2;
     g.add(body, spire, halo);
@@ -111,12 +114,12 @@ export class SceneryManager {
   _arch(z, trimMat) {
     const g = new THREE.Group();
     const postMat = M(0x1e293b, 0.35, 0.65);
-    const colGeo = new THREE.BoxGeometry(0.65, 11.5, 0.75);
-    const pL = new THREE.Mesh(colGeo, postMat); pL.position.set(-7.1, 5.7, 0);
-    const pR = new THREE.Mesh(colGeo, postMat); pR.position.set(7.1, 5.7, 0);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.7, 0.85), trimMat);
-    top.position.set(0, 11.6, 0);
-    g.add(pL, pR, top);
+    const colGeo = new THREE.CylinderGeometry(0.30, 0.36, 7.2, 16);
+    const pL = new THREE.Mesh(colGeo, postMat); pL.position.set(-7.1, 3.6, 0);
+    const pR = new THREE.Mesh(colGeo, postMat); pR.position.set(7.1, 3.6, 0);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(7.1, 0.32, 12, 32, Math.PI), trimMat);
+    arch.position.set(0, 7.2, 0);
+    g.add(pL, pR, arch);
     g.position.set(0, 0, z);
     return g;
   }

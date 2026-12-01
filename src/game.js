@@ -33,6 +33,11 @@ import {
   buildPowerupMesh,
   updatePowerups,
 } from './hurdles.js';
+import {
+  buildFortressMesh,
+  buildFinishPortalMesh,
+  buildBonusVaultMesh,
+} from './structures.js';
 import { generateLevel, getRunSquadCap } from './levels.js';
 import { cloud } from './cloud.js';
 import { HDUpgradeController } from './hd_upgrade.js';
@@ -291,20 +296,21 @@ class OverswarmApp {
     );
     this.camera.position.set(0, 11.2, 13.5);
 
-    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e3a8a, 0.85);
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b82f6, 1.18);
     this.scene.add(this.hemiLight);
 
-    this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+    this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.38);
     this.dirLight.position.set(16, 30, 12);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.set(1024, 1024);
+    this.dirLight.shadow.mapSize.set(2048, 2048);
+    this.dirLight.shadow.radius = 4.5;
     this.dirLight.shadow.camera.near = 2;
     this.dirLight.shadow.camera.far = 95;
     this.dirLight.shadow.camera.left = -22;
     this.dirLight.shadow.camera.right = 22;
     this.dirLight.shadow.camera.top = 34;
     this.dirLight.shadow.camera.bottom = -20;
-    this.dirLight.shadow.bias = -0.0007;
+    this.dirLight.shadow.bias = -0.0005;
     this.scene.add(this.dirLight);
     this.scene.add(this.dirLight.target);
 
@@ -860,9 +866,11 @@ class OverswarmApp {
     this.syncTrooperCount(1 + (this.saveData.upgrades.startSquad || 0), false);
     this.squadBadge.style.display = 'none';
     this.el.hud.style.display = 'none';
+    const buffs = document.getElementById('hud-buffs');
+    if (buffs) buffs.style.display = 'none';
     this.el.champWrap.style.display = 'none';
     this.el.bossWrap.style.display = 'none';
-    this.el.levelTitle.textContent = 'AENROX STUDIOS';
+    this.el.levelTitle.style.display = 'none';
     this.el.progressFill.style.width = '0%';
   }
 
@@ -921,9 +929,12 @@ class OverswarmApp {
     this.buildLevelGeometry();
 
     this.el.hud.style.display = 'flex';
+    const buffs = document.getElementById('hud-buffs');
+    if (buffs) buffs.style.display = 'flex';
     this.el.champWrap.style.display = 'flex';
     this.el.champFill.style.height = `${this.champCharge}%`;
     this.el.progressFill.style.width = '0%';
+    this.el.levelTitle.style.display = 'block';
     this.el.levelTitle.textContent = `LVL ${levelNum} · ${this.levelData.world.name}`;
     this.el.bossWrap.style.display = 'none';
     this.squadBadge.style.display = 'block';
@@ -1090,19 +1101,10 @@ class OverswarmApp {
       this.spawnEnemyGroupMesh(e);
     });
 
-    // 8. BONUS MULTIPLIER VAULT WALLS
+    // 8. SMOOTH ROUNDED BONUS MULTIPLIER VAULT WALLS
     ld.bonusWalls.forEach((bw) => {
-      const grp = new THREE.Group();
-      grp.position.set(0, 1.55, -bw.z);
-
-      const wallMat = new THREE.MeshStandardMaterial({
-        map: goldCrateTex,
-        color: bw.color,
-        roughness: 0.28,
-        metalness: 0.45,
-      });
-      const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(bw.width, 3.1, 0.95), wallMat);
-      wallMesh.castShadow = true;
+      const grp = buildBonusVaultMesh(bw.width, bw.hp, bw.multLabel, bw.color, goldCrateTex);
+      grp.position.set(0, 1.35, -bw.z);
 
       const plaque = createBadgePlaque();
       plaque.draw(bw.hp, `BONUS ${bw.multLabel}`, bw.color);
@@ -1110,57 +1112,31 @@ class OverswarmApp {
         new THREE.PlaneGeometry(3.2, 2.7),
         new THREE.MeshBasicMaterial({ map: plaque.tex, transparent: true })
       );
-      badge.position.z = 0.49;
+      badge.position.z = 0.65;
 
-      grp.add(wallMesh, badge);
+      grp.add(badge);
       this.levelGroup.add(grp);
       this.bonusWallVisuals.push({ data: bw, mesh: grp, plaque, punch: 0 });
     });
 
-    // 9. FINISH ARCH & SPINNING PRISM CRYSTAL
+    // 9. CURVED GRAND FINISH PORTAL & PRISM CRYSTAL
     const fz = -ld.finishZ;
-    const archMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfacc15,
-      emissive: 0xb45309,
-      emissiveIntensity: 0.45,
-      metalness: 0.75,
-      roughness: 0.2,
-      clearcoat: 0.8,
-    });
-    const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 5.4, 0.95), archMat);
-    pillarL.position.set(-BRIDGE_WIDTH / 2 + 0.55, 2.7, fz);
-    const pillarR = pillarL.clone();
-    pillarR.position.x = BRIDGE_WIDTH / 2 - 0.55;
-    const header = new THREE.Mesh(new THREE.BoxGeometry(BRIDGE_WIDTH, 1.25, 1.05), archMat);
-    header.position.set(0, 5.4, fz);
-
-    const finishStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(BRIDGE_WIDTH, 1.9),
-      new THREE.MeshBasicMaterial({ color: 0xfde047 })
-    );
-    finishStrip.rotation.x = -Math.PI / 2;
-    finishStrip.position.set(0, 0.03, fz);
-
-    const prism = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.75, 0),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x00f0ff,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.75,
-        metalness: 0.85,
-        roughness: 0.12,
-        clearcoat: 1.0,
-      })
-    );
-    prism.position.set(0, 2.9, fz - 4);
-    this.prism = prism;
-    this.vaultObj = prism;
-    this.levelGroup.add(pillarL, pillarR, header, finishStrip, prism);
+    const portal = buildFinishPortalMesh(BRIDGE_WIDTH);
+    portal.grp.position.set(0, 0, fz);
+    this.prism = portal.prism;
+    this.vaultObj = portal.prism;
+    this.levelGroup.add(portal.grp);
     if (this.hd) this.hd.onLevelBuilt();
   }
 
-  // Reusable glossy Clay-3D Enemy Builder (Horned Fiends, Brutes, Fortresses, Bosses)
+  // Reusable glossy Clay-3D Enemy Builder (Horned Fiends, Brutes, Rounded Fortresses, Bosses)
   spawnEnemyGroupMesh(e) {
+    e.currentLeadHp = (e.currentLeadHp !== undefined && !Number.isNaN(e.currentLeadHp)) ? e.currentLeadHp : (e.hpPerUnit || 12);
+    e.hpPerUnit = e.hpPerUnit || e.currentLeadHp;
+    e.maxCount = e.maxCount ?? (e.count || 1);
+    e.spawnedWaves = e.spawnedWaves ?? 0;
+    e.hitFlash = e.hitFlash ?? 0;
+
     const grp = new THREE.Group();
     grp.position.set(e.x, 0, -e.z);
 
@@ -1168,62 +1144,21 @@ class OverswarmApp {
     const isBrute = e.type === 'brute';
     const isFort = e.type === 'fortress';
 
-    const unitColor = isBoss ? 0x991b1b : isBrute ? 0x16a34a : isFort ? 0x7f1d1d : 0xdc2626;
+    const unitColor = isBoss ? 0x991b1b : isBrute ? 0x16a34a : isFort ? 0x7f1d1d : 0xf43f5e;
     const unitMat = new THREE.MeshPhysicalMaterial({
       color: unitColor,
       roughness: 0.24,
-      metalness: 0.22,
+      metalness: 0.12,
       clearcoat: 0.85,
       clearcoatRoughness: 0.15,
     });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: isBoss || isFort ? 0xfacc15 : 0xfef08a });
-    const hornMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.3 });
 
     const units = [];
 
     if (isFort) {
-      // Towering Armored Red Bastion Fortress with Roof Cannon & Flag!
-      const fortTex = this.texSet.fortressTex;
-      const fortMat = new THREE.MeshPhysicalMaterial({
-        color: 0xdc2626,
-        map: fortTex,
-        bumpMap: fortTex,
-        bumpScale: 0.08,
-        roughness: 0.32,
-        metalness: 0.35,
-        clearcoat: 0.5,
-      });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.2, 3.2), fortMat);
-      base.position.y = 1.6;
-      base.castShadow = true;
-      base.receiveShadow = true;
-
-      const darkTrim = new THREE.MeshPhysicalMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.3 });
-      const door = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 0.35), darkTrim);
-      door.position.set(0, 0.8, 1.55);
-
-      const portalGlow = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.05, 1.25),
-        new THREE.MeshBasicMaterial({ color: 0xf97316 })
-      );
-      portalGlow.position.set(0, 0.78, 1.74);
-
-      const roofRim = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.45, 3.5), darkTrim);
-      roofRim.position.y = 3.25;
-
-      const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.8, 0.9, 14), darkTrim);
-      turret.position.y = 3.8;
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.6, 12), eyeMat);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(0, 3.85, 0.9);
-
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.0, 8), darkTrim);
-      pole.position.set(-1.3, 4.3, 0);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.08), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-      flag.position.set(-0.75, 4.95, 0);
-
-      grp.add(base, door, portalGlow, roofRim, turret, barrel, pole, flag);
-      units.push(turret);
+      const fort = buildFortressMesh(this.texSet.fortressTex);
+      grp.add(fort.grp);
+      units.push(fort.turret);
     } else {
       const visCount = isBoss ? 1 : Math.min(e.count, 34);
       const scale = isBoss ? 4.1 : isBrute ? 1.85 : 1.02;
@@ -1243,9 +1178,9 @@ class OverswarmApp {
     const badgeEl = document.createElement('div');
     badgeEl.className = isBoss || isFort ? 'w-badge boss' : 'w-badge enemy';
     badgeEl.textContent = isBoss
-      ? `BOSS ${e.hpPerUnit}`
+      ? `BOSS ${Math.max(0, Math.ceil(e.currentLeadHp || e.hpPerUnit || 1))}`
       : isFort
-      ? `🏰 ${e.hpPerUnit}`
+      ? `🏰 ${Math.max(0, Math.ceil(e.currentLeadHp || e.hpPerUnit || 1))}`
       : e.count;
     this.labelsLayer.appendChild(badgeEl);
 
@@ -2345,6 +2280,9 @@ class OverswarmApp {
     sfx.lose();
     sfx.stopMusic();
     this.el.hud.style.display = 'none';
+    const buffsG = document.getElementById('hud-buffs');
+    if (buffsG) buffsG.style.display = 'none';
+    this.el.levelTitle.style.display = 'none';
     this.el.champWrap.style.display = 'none';
     this.squadBadge.style.display = 'none';
     this.el.bossWrap.style.display = 'none';
@@ -2363,6 +2301,9 @@ class OverswarmApp {
     sfx.win();
     sfx.stopMusic();
     this.el.hud.style.display = 'none';
+    const buffsW = document.getElementById('hud-buffs');
+    if (buffsW) buffsW.style.display = 'none';
+    this.el.levelTitle.style.display = 'none';
     this.el.champWrap.style.display = 'none';
     this.squadBadge.style.display = 'none';
     this.el.bossWrap.style.display = 'none';
