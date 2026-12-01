@@ -22,14 +22,16 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1}
 
 #hud{position:absolute;top:40px;left:0;width:100%;display:none;justify-content:space-between;align-items:flex-start;padding:0 12px;gap:8px;z-index:25;pointer-events:none}
 .hud-left,.hud-right{display:flex;gap:8px;align-items:center}
-.hud-box{background:rgba(10,18,34,0.68);border-radius:14px;padding:6px 12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.14);min-width:68px}
-.hud-lbl{font-size:9px;color:rgba(255,255,255,0.58);text-transform:uppercase;letter-spacing:1.2px;font-weight:700}
+.hud-box{background:rgba(10,18,36,0.72);border-radius:16px;padding:7px 13px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(125,211,252,0.22);min-width:68px;box-shadow:0 6px 20px rgba(0,0,0,0.32)}
+.hud-lbl{font-size:9px;color:rgba(255,255,255,0.62);text-transform:uppercase;letter-spacing:1.2px;font-weight:800}
 .hud-val{font-size:20px;font-weight:900;color:#22d3ee;line-height:1.15}
 .hud-val.gold{color:#fde047}
 .hud-val.weap{color:#fbbf24;font-size:13px}
-.hud-sub{font-size:9px;color:rgba(255,255,255,0.65);font-weight:700;margin-top:1px}
-.icon-btn{pointer-events:auto;width:38px;height:38px;border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:rgba(10,18,34,0.72);color:#fff;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.icon-btn:active{transform:scale(.92)}
+.hud-sub{font-size:9px;color:rgba(255,255,255,0.68);font-weight:700;margin-top:1px}
+#hud-buffs{position:absolute;top:98px;left:12px;display:flex;gap:6px;flex-wrap:wrap;z-index:24;pointer-events:none}
+.buff-pill{background:rgba(10,18,36,0.82);border:1px solid rgba(56,189,248,0.45);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:900;color:#fff;backdrop-filter:blur(8px);display:none;align-items:center;gap:4px;box-shadow:0 3px 12px rgba(0,0,0,0.35)}
+.icon-btn{pointer-events:auto;width:40px;height:40px;border-radius:13px;border:1px solid rgba(255,255,255,0.22);background:rgba(10,18,36,0.76);color:#fff;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px);transition:transform .12s,background .15s}
+.icon-btn:active{transform:scale(.90)}
 
 #boss-bar-wrap{position:absolute;top:104px;left:50%;transform:translateX(-50%);width:min(340px,82vw);display:none;z-index:25;background:rgba(10,15,28,0.78);padding:6px 10px;border-radius:12px;border:1px solid rgba(250,204,21,0.45)}
 #boss-bar-title{font-size:10px;font-weight:900;color:#fde047;letter-spacing:2px;margin-bottom:4px;text-align:center}
@@ -69,22 +71,24 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1}
 .drag-hint{font-size:12px;color:rgba(255,255,255,0.78);font-weight:700;letter-spacing:1px;text-shadow:0 2px 6px rgba(0,0,0,0.8)}
 
 .upg-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
-.upg-card{background:rgba(15,23,42,0.82);border:1.5px solid rgba(255,255,255,0.14);border-radius:16px;padding:10px 8px;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;text-align:center;transition:transform .12s,border-color .15s}
-.upg-card.can{border-color:rgba(250,204,21,0.75);box-shadow:0 4px 16px rgba(250,204,21,0.18)}
+.upg-card{background:rgba(15,23,42,0.82);border:1.5px solid rgba(255,255,255,0.16);border-radius:18px;padding:10px 8px;color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;text-align:center;backdrop-filter:blur(10px);transition:transform .14s cubic-bezier(.22,1,.36,1),border-color .18s,box-shadow .18s}
+.upg-card:hover{border-color:rgba(56,189,248,0.6)}
+.upg-card.can{border-color:rgba(250,204,21,0.75);box-shadow:0 4px 18px rgba(250,204,21,0.2)}
 .upg-card:active{transform:scale(.95)}
 .u-top{width:100%;display:flex;justify-content:space-between;font-size:15px;margin-bottom:4px}
 .u-lv{font-size:10px;font-weight:900;background:rgba(56,189,248,0.2);color:#7dd3fc;padding:2px 6px;border-radius:6px}
 .u-name{font-size:10px;font-weight:900;letter-spacing:.7px;color:#fff}
-.u-desc{font-size:9px;color:rgba(255,255,255,0.55);margin:2px 0 6px}
-.u-cost{font-size:12px;font-weight:900;color:#fde047;background:rgba(0,0,0,0.35);padding:3px 10px;border-radius:999px;width:100%}
+.u-desc{font-size:9px;color:rgba(255,255,255,0.58);margin:2px 0 6px}
+.u-cost{font-size:12px;font-weight:900;color:#fde047;background:rgba(0,0,0,0.38);padding:3px 10px;border-radius:999px;width:100%}
 .upg-card:not(.can) .u-cost{opacity:.48}
 
 .action-row{display:flex;gap:10px;width:100%}
 .action-row .btn1{flex:1}
-.btn{flex:0 0 auto;padding:14px 28px;border:none;border-radius:999px;font-size:16px;font-weight:900;cursor:pointer;letter-spacing:1px;transition:transform .12s;outline:none}
+.btn{flex:0 0 auto;padding:14px 28px;border:none;border-radius:999px;font-size:16px;font-weight:900;cursor:pointer;letter-spacing:1px;transition:transform .14s cubic-bezier(.22,1,.36,1),filter .15s;outline:none}
+.btn:hover{filter:brightness(1.06)}
 .btn:active{transform:scale(.94)}
-.btn1{background:linear-gradient(135deg,#22d3ee,#0ea5e9);color:#061224;box-shadow:0 6px 24px rgba(34,211,238,0.4)}
-.btn2{background:rgba(255,255,255,0.1);color:#fff;border:1.5px solid rgba(255,255,255,0.2)}
+.btn1{background:linear-gradient(135deg,#22d3ee,#0ea5e9);color:#061224;box-shadow:0 8px 26px rgba(34,211,238,0.42)}
+.btn2{background:rgba(255,255,255,0.12);color:#fff;border:1.5px solid rgba(255,255,255,0.22);backdrop-filter:blur(8px)}
 .btn3{width:min(300px,80vw);background:linear-gradient(135deg,#fde047,#f97316);color:#180e02;box-shadow:0 6px 24px rgba(249,115,22,0.4)}
 
 .stats{display:flex;gap:24px;margin:18px 0}
@@ -141,6 +145,12 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1}
       </div>
       <button class="icon-btn" onclick="G.pause()" title="Pause">⏸</button>
     </div>
+  </div>
+
+  <div id="hud-buffs">
+    <div class="buff-pill" id="buff-shield" style="border-color:#38bdf8;color:#bae6fd">🛡️ SHIELD ×<span id="buff-shield-n">0</span></div>
+    <div class="buff-pill" id="buff-overdrive" style="border-color:#f97316;color:#fed7aa">⚡ OVERDRIVE <span id="buff-overdrive-s">0s</span></div>
+    <div class="buff-pill" id="buff-magnet" style="border-color:#4ade80;color:#bbf7d0">🧲 MAGNET <span id="buff-magnet-s">0s</span></div>
   </div>
 
   <div id="boss-bar-wrap">
@@ -292,6 +302,6 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;z-index:1}
   </div>
 </div>
 
-<script src="js/engine.js?v=3.1.1"></script>
+<script src="js/engine.js?v=3.2.0"></script>
 </body>
 </html>

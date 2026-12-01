@@ -1,340 +1,154 @@
 import * as THREE from 'three';
-import { loadGLB } from './assets3d.js';
+
+const VERT = `
+uniform float uTime; uniform float uPlayerDist; uniform float uSpeedY; uniform float uSize;
+attribute float aSeed;
+varying float vA;
+void main(){
+  vec3 p = position;
+  p.y = mod(p.y + uTime * uSpeedY + aSeed * 120.0, 120.0) - 60.0;
+  p.x += sin(uTime * 0.6 + aSeed * 6.2831) * 1.5;
+  p.z += cos(uTime * 0.5 + aSeed * 6.2831) * 1.5;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  float d = max(1.0, -mv.z);
+  gl_PointSize = uSize * (300.0 / d);
+  vA = smoothstep(140.0, 20.0, d);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+const FRAG = `
+uniform vec3 uColor;
+varying float vA;
+void main(){
+  float d = length(gl_PointCoord - 0.5);
+  float a = smoothstep(0.5, 0.0, d);
+  gl_FragColor = vec4(uColor, a * vA);
+}`;
+
+const SKY_VERT = `
+varying vec3 vDir;
+void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+
+const SKY_FRAG = `
+uniform vec3 uZenith; uniform vec3 uHorizon;
+varying vec3 vDir;
+void main(){
+  float t = pow(clamp(vDir.y * 0.5 + 0.5, 0.0, 1.0), 1.4);
+  vec3 c = mix(uHorizon, uZenith, t);
+  float glow = pow(1.0 - abs(vDir.y), 6.0);
+  gl_FragColor = vec4(c + uHorizon * glow * 0.35, 1.0);
+}`;
+
+const THEMES = {
+  ocean:   { zen: '#1d8ce0', hor: '#bae6fd', fog: '#93c5fd', part: '#fff3c4', speed: 1.2, size: 1.0, dens: 1.0 },
+  magma:   { zen: '#2b0806', hor: '#ea580c', fog: '#7c2d12', part: '#ff7a1a', speed: 3.2, size: 1.3, dens: 0.85 },
+  neon:    { zen: '#090624', hor: '#6d28d9', fog: '#1e1b4b', part: '#22d3ee', speed: 2.0, size: 1.1, dens: 0.9 },
+  skyline: { zen: '#0b1026', hor: '#0e7490', fog: '#0f172a', part: '#fbbf24', speed: 0.8, size: 1.0, dens: 0.75 },
+};
 
 export class WorldAtmosphere {
   constructor(scene) {
     this.scene = scene;
     this.worldId = 'ocean';
     this.time = 0;
-    this.birdMixers = [];
-    this.birds = [];
-    this.rockChunks = [];
-    this.rockAssets = [];
-    this.particles = null;
-    this.sceneryExtra = [];
-    this.industrialAssets = [];
-    this.spaceAssets = [];
+    this.skyDome = null;
+    this.envTex = null;
+    this._pmrem = null;
+    this._density = 1.0;
+    this._fov = 60;
+    this._bank = 0;
 
-    this.initWeatherParticles();
-    this.preloadAtmosphereAssets();
+    const N = 900;
+    const pos = new Float32Array(N * 3);
+    const seed = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 120;
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 120;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 120;
+      seed[i] = Math.random();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    this._mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uPlayerDist: { value: 0 }, uColor: { value: new THREE.Color('#fff3c4') },
+        uSpeedY: { value: 1.2 }, uSize: { value: 1.0 },
+      },
+      vertexShader: VERT, fragmentShader: FRAG,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.particles = new THREE.Points(geo, this._mat);
+    this.particles.frustumCulled = false;
+    scene.add(this.particles);
+
+    const skyGeo = new THREE.SphereGeometry(260, 24, 16);
+    this._skyMat = new THREE.ShaderMaterial({
+      uniforms: { uZenith: { value: new THREE.Color('#1d8ce0') }, uHorizon: { value: new THREE.Color('#bae6fd') } },
+      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, this._skyMat);
+    this.skyDome.frustumCulled = false;
+    scene.add(this.skyDome);
   }
 
-  initWeatherParticles() {
-    const count = 240;
-    const positions = new Float32Array(count * 3);
-    const seeds = new Float32Array(count);
-
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = -28 + Math.random() * 56;
-      positions[i * 3 + 1] = 0.5 + Math.random() * 21.5;
-      positions[i * 3 + 2] = -110 + Math.random() * 120;
-      seeds[i] = Math.random();
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-
-    const material = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uPlayerDist: { value: 0 },
-        uColor: { value: new THREE.Color(0xa5f3fc) },
-        uSpeedY: { value: 0.6 },
-        uSize: { value: 22 }
-      },
-      vertexShader: `
-        uniform float uTime;
-        uniform float uPlayerDist;
-        uniform float uSpeedY;
-        uniform float uSize;
-        attribute float aSeed;
-        varying float vAlpha;
-
-        void main() {
-          vec3 pos = position;
-          float t = uTime * uSpeedY;
-          float seedOffset = aSeed * 100.0;
-          
-          pos.y += sin(t + seedOffset) * 0.5;
-          pos.x += cos(t * 0.7 + seedOffset) * 0.3;
-          
-          float windowSize = 120.0;
-          float relZ = pos.z + uPlayerDist;
-          relZ = mod(relZ, windowSize);
-          if (relZ < 0.0) relZ += windowSize;
-          pos.z = -uPlayerDist + relZ - 60.0;
-
-          vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-          gl_Position = projectionMatrix * mvPosition;
-          
-          float dist = length(mvPosition.xyz);
-          gl_PointSize = uSize * (10.0 / dist);
-          
-          vAlpha = smoothstep(120.0, 0.0, abs(relZ - 60.0));
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 uColor;
-        varying float vAlpha;
-
-        void main() {
-          float d = length(gl_PointCoord - vec2(0.5));
-          float alpha = smoothstep(0.5, 0.05, d) * vAlpha;
-          if (alpha < 0.01) discard;
-          gl_FragColor = vec4(uColor, alpha);
-        }
-      `
-    });
-
-    this.particles = new THREE.Points(geometry, material);
-    this.particleMaxCount = count;
-    this.scene.add(this.particles);
+  _makeEnv(zen, hor, renderer) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, zen); g.addColorStop(0.55, hor); g.addColorStop(1, '#ffffff');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 128);
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    if (!this._pmrem) this._pmrem = new THREE.PMREMGenerator(renderer);
+    const rt = this._pmrem.fromEquirectangular(tex);
+    tex.dispose();
+    return rt.texture;
   }
 
   setParticleDensity(factor = 1.0) {
-    if (!this.particles || !this.particles.geometry) return;
-    const clamped = Math.max(0.2, Math.min(1.0, factor));
-    this.particles.geometry.setDrawRange(0, Math.floor((this.particleMaxCount || 240) * clamped));
+    this._density = THREE.MathUtils.clamp(factor, 0.2, 1.0);
   }
 
-  async preloadAtmosphereAssets() {
-    const birdPaths = [
-      'assets/models/Parrot.glb',
-      'assets/models/Flamingo.glb',
-      'assets/models/Stork.glb'
-    ];
-    const rockPaths = [
-      'assets/models/ph_boulder_01/model.gltf',
-      'assets/models/space-kit/rock_largeA.glb',
-      'assets/models/space-kit/rock_largeB.glb'
-    ];
-    const industrialPaths = [
-      'assets/models/city-kit-industrial/building-a.glb',
-      'assets/models/city-kit-industrial/building-c.glb',
-      'assets/models/city-kit-industrial/building-f.glb',
-      'assets/models/city-kit-industrial/building-k.glb',
-      'assets/models/city-kit-industrial/chimney-large.glb',
-      'assets/models/city-kit-industrial/detail-tank-large.glb'
-    ];
-    const spacePaths = [
-      'assets/models/space-kit/hangar_largeA.glb',
-      'assets/models/space-kit/hangar_roundB.glb',
-      'assets/models/space-kit/rocket_baseB.glb',
-      'assets/models/space-kit/craft_speederA.glb',
-      'assets/models/space-kit/rock_crystalsLargeA.glb'
-    ];
-
-    const allPaths = [...birdPaths, ...rockPaths, ...industrialPaths, ...spacePaths];
-    const results = await Promise.allSettled(allPaths.map(p => loadGLB(p)));
-
-    let birdIndex = 0;
-    let rockIndex = 0;
-    let indIndex = 0;
-    let spaceIndex = 0;
-
-    for (let i = 0; i < results.length; i++) {
-      const res = results[i];
-      if (res.status !== 'fulfilled' || !res.value) continue;
-      const glb = res.value;
-
-      if (i < birdPaths.length) {
-        for (let bIdx = 0; bIdx < 2; bIdx++) {
-          const bird = glb.scene.clone();
-          bird.traverse((c) => { if (c.isMesh) c.castShadow = false; });
-          bird.scale.setScalar(0.032 + Math.random() * 0.013);
-          bird.position.set(-22 + Math.random() * 44, 14 + Math.random() * 10, -Math.random() * 50);
-
-          const mixer = new THREE.AnimationMixer(bird);
-          if (glb.animations && glb.animations.length > 0) {
-            const action = mixer.clipAction(glb.animations[0]);
-            action.play();
-            mixer.setTime(bIdx * 0.45 + i * 0.2);
-          }
-
-          this.birds.push(bird);
-          this.birdMixers.push(mixer);
-          this.scene.add(bird);
-        }
-        birdIndex++;
-      } else if (i < birdPaths.length + rockPaths.length) {
-        this.rockAssets.push(glb);
-        rockIndex++;
-      } else if (i < birdPaths.length + rockPaths.length + industrialPaths.length) {
-        this.industrialAssets.push(glb);
-        indIndex++;
-      } else {
-        this.spaceAssets.push(glb);
-        spaceIndex++;
-      }
-    }
-
-    if (this.rockAssets.length > 0) {
-      this.rebuildRocks();
-    }
-    if (this.worldId === 'magma' || this.worldId === 'neon') {
-      this.applyWorld({ id: this.worldId });
-    }
-  }
-
-  rebuildRocks() {
-    this.rockChunks.forEach(chunk => {
-      if (chunk.parent) chunk.parent.remove(chunk);
-    });
-    this.rockChunks = [];
-
-    if (this.rockAssets.length === 0) return;
-
-    for (let i = 0; i < 14; i++) {
-      const asset = this.rockAssets[i % this.rockAssets.length];
-      const rock = (asset.scene || asset).clone();
-      rock.traverse((c) => { if (c.isMesh) c.castShadow = false; });
-      rock.scale.setScalar(2.4 + (i % 3) * 0.9);
-      
-      const side = i % 2 === 0 ? 1 : -1;
-      rock.position.x = side * (32 + (i % 3) * 12);
-      rock.position.y = -4.2;
-      rock.position.z = -i * 20;
-      
-      rock.userData.baseOffset = i * 20;
-      rock.userData.loopSpan = 280;
-      
-      this.rockChunks.push(rock);
-      this.scene.add(rock);
-    }
-  }
-
-  applyWorld(world) {
+  applyWorld(world, renderer = null) {
+    const t = THEMES[world.id] || THEMES.ocean;
     this.worldId = world.id;
-
-    if (this.particles) {
-      const mat = this.particles.material;
-      switch (world.id) {
-        case 'ocean':
-          mat.uniforms.uColor.value.setHex(0xa5f3fc);
-          mat.uniforms.uSpeedY.value = 0.6;
-          mat.uniforms.uSize.value = 22;
-          break;
-        case 'skyline':
-          mat.uniforms.uColor.value.setHex(0xfde68a);
-          mat.uniforms.uSpeedY.value = 0.9;
-          mat.uniforms.uSize.value = 20;
-          break;
-        case 'magma':
-          mat.uniforms.uColor.value.setHex(0xff6d00);
-          mat.uniforms.uSpeedY.value = 4.2;
-          mat.uniforms.uSize.value = 28;
-          break;
-        case 'neon':
-          mat.uniforms.uColor.value.setHex(0xe879f9);
-          mat.uniforms.uSpeedY.value = 1.6;
-          mat.uniforms.uSize.value = 25;
-          break;
-      }
-    }
-
-    this.sceneryExtra.forEach(obj => {
-      if (obj.parent) obj.parent.remove(obj);
-    });
-    this.sceneryExtra = [];
-
-    let assetsToUse = [];
-    if (world.id === 'magma') {
-      assetsToUse = this.industrialAssets;
-    } else if (world.id === 'neon') {
-      assetsToUse = this.spaceAssets;
-    }
-
-    if (assetsToUse.length > 0) {
-      for (let i = 0; i < 16; i++) {
-        const asset = assetsToUse[i % assetsToUse.length];
-        const obj = (asset.scene || asset).clone();
-        obj.traverse((c) => { if (c.isMesh) c.castShadow = false; });
-        obj.scale.setScalar(world.id === 'neon' ? 2.4 : 4.2);
-
-        if (world.id === 'magma') {
-          obj.traverse(child => {
-            if (child.isMesh && child.material) {
-              child.material = child.material.clone();
-              child.material.color.setHex(0x222222);
-              child.material.emissive.setHex(0xff4500);
-              child.material.emissiveIntensity = 0.5;
-            }
-          });
-        } else if (world.id === 'neon') {
-          obj.traverse(child => {
-            if (child.isMesh && child.material) {
-              child.material = child.material.clone();
-              child.material.color.setHex(0x1a1a3a);
-              child.material.emissive.setHex(0x00ffff);
-              child.material.emissiveIntensity = 0.8;
-            }
-          });
-        }
-
-        const side = i % 2 === 0 ? 1 : -1;
-        obj.position.x = side * (14 + (i % 2) * 5);
-        obj.position.y = 0;
-        obj.position.z = -i * 17.5;
-        
-        obj.userData.baseOffset = i * 17.5;
-        obj.userData.loopSpan = 280;
-        
-        this.sceneryExtra.push(obj);
-        this.scene.add(obj);
-      }
+    this._skyMat.uniforms.uZenith.value.set(t.zen);
+    this._skyMat.uniforms.uHorizon.value.set(t.hor);
+    this.scene.background = new THREE.Color(t.hor);
+    this.scene.fog = new THREE.FogExp2(new THREE.Color(t.fog), 0.0055);
+    this._mat.uniforms.uColor.value.set(t.part);
+    this._mat.uniforms.uSpeedY.value = t.speed;
+    this._mat.uniforms.uSize.value = t.size;
+    this._density = t.dens;
+    if (renderer) {
+      if (this.envTex) this.envTex.dispose();
+      this.envTex = this._makeEnv(t.zen, t.hor, renderer);
+      this.scene.environment = this.envTex;
     }
   }
 
   update(playerDist, dt) {
     this.time += dt;
-
-    if (this.particles) {
-      this.particles.material.uniforms.uTime.value = this.time;
-      this.particles.material.uniforms.uPlayerDist.value = playerDist;
-    }
-
-    const updateLoopObject = (obj) => {
-      const baseOffset = obj.userData.baseOffset;
-      const loopSpan = obj.userData.loopSpan;
-      let rel = baseOffset - playerDist;
-      rel = rel % loopSpan;
-      if (rel < 0) rel += loopSpan;
-      obj.position.z = -(playerDist + rel - 26);
-    };
-
-    this.rockChunks.forEach(updateLoopObject);
-    this.sceneryExtra.forEach(updateLoopObject);
-
-    for (let i = 0; i < this.birds.length; i++) {
-      const bird = this.birds[i];
-      const mixer = this.birdMixers[i];
-      
-      if (mixer) mixer.update(dt);
-      
-      const t = this.time * 0.5 + i * 1.3;
-      bird.position.z = -playerDist - 10 - (i * 5) + Math.sin(t) * 2;
-      bird.position.x = Math.sin(t * 0.7 + i) * 15;
-      bird.position.y = 13 + Math.sin(t * 0.5 + i * 2) * 5;
-      bird.rotation.y = Math.cos(t * 0.7 + i) * 0.2;
-    }
+    this._mat.uniforms.uTime.value = this.time;
+    this._mat.uniforms.uPlayerDist.value = playerDist;
+    this.particles.geometry.setDrawRange(0, Math.floor(900 * this._density));
+    this.skyDome.position.set(0, 0, -playerDist);
+    this.particles.position.set(0, 0, -playerDist);
   }
 
   updateCameraFeel(camera, dirLight, playerX, targetX, playerDist, overdriveTimer, dt) {
-    const targetBank = (playerX - targetX) * 0.032;
-    camera.rotation.z += (targetBank - camera.rotation.z) * Math.min(1, dt * 5);
-
-    const targetFov = overdriveTimer > 0 ? 61 : 52;
-    if (Math.abs(camera.fov - targetFov) > 0.05) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
-      camera.updateProjectionMatrix();
+    const targetFov = 60 + Math.min(overdriveTimer, 1.0) * 14;
+    this._fov += (targetFov - this._fov) * Math.min(1, dt * 6);
+    if (Math.abs(camera.fov - this._fov) > 0.01) { camera.fov = this._fov; camera.updateProjectionMatrix(); }
+    const targetBank = THREE.MathUtils.clamp((playerX - targetX) * 0.02, -0.12, 0.12);
+    this._bank += (targetBank - this._bank) * Math.min(1, dt * 4);
+    camera.rotation.z = this._bank;
+    if (dirLight) {
+      dirLight.position.x += (playerX - dirLight.position.x) * Math.min(1, dt * 3);
+      dirLight.position.z += (-playerDist - dirLight.position.z) * Math.min(1, dt * 3);
     }
-
-    dirLight.position.set(playerX + 18, 32, -playerDist + 14);
-    dirLight.target.position.set(playerX, 0, -playerDist - 22);
-    dirLight.target.updateMatrixWorld();
   }
 }

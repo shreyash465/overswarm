@@ -1,157 +1,177 @@
 import * as THREE from 'three';
-import { loadGLB } from './assets3d.js';
+
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const M = (c, r = 0, m = 0, e = 0x000000, ei = 0) =>
+  new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, emissive: e, emissiveIntensity: ei });
 
 export class SceneryManager {
   constructor(scene) {
     this.scene = scene;
-    this.assets = new Map();
     this.chunks = [];
     this.arches = [];
-    this.loopSpan = 280;
-    this.baseOffset = 0;
+    this.loopSpan = 260;
     this.worldData = null;
+    this.time = 0;
   }
 
-  async preloadWorldAssets() {
-    const paths = [
-      'assets/models/city-kit-commercial/building-skyscraper-a.glb',
-      'assets/models/city-kit-commercial/building-skyscraper-b.glb',
-      'assets/models/city-kit-commercial/building-skyscraper-c.glb',
-      'assets/models/city-kit-commercial/building-skyscraper-d.glb',
-      'assets/models/city-kit-commercial/building-a.glb',
-      'assets/models/city-kit-commercial/building-c.glb',
-      'assets/models/city-kit-commercial/building-e.glb',
-      'assets/models/city-kit-commercial/building-g.glb',
-      'assets/models/city-kit-commercial/building-k.glb'
-    ];
+  async preloadWorldAssets() { return Promise.resolve(); }
 
-    const promises = paths.map(async (path, index) => {
-      try {
-        const model = await loadGLB(path);
-        this.assets.set(index, model.scene);
-      } catch (e) {
-        console.warn(`Failed to load ${path}, using fallback.`);
-        this.assets.set(index, null);
-      }
-    });
+  _bob(o, a, f, ph) { o.userData.bob = { a, f, ph, y0: o.position.y }; }
 
-    await Promise.all(promises);
+  _island(x, z, s, m) {
+    const g = new THREE.Group();
+    const rock = new THREE.Mesh(new THREE.CylinderGeometry(1.1 * s, 0.5 * s, 1.7 * s, 12), m.rock);
+    rock.position.y = -0.85 * s;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.25 * s, 1.1 * s, 0.5 * s, 12), m.cap);
+    cap.position.y = 0.25 * s;
+    g.add(rock, cap);
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7 + z, r = 0.5 * s;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.12 * s, 1.1 * s, 6), m.trunk);
+      trunk.position.set(Math.cos(a) * r, 0.9 * s, Math.sin(a) * r);
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.42 * s, 10, 8), m.leaf);
+      crown.position.set(Math.cos(a) * r, 1.6 * s, Math.sin(a) * r);
+      g.add(trunk, crown);
+    }
+    g.position.set(x, 0, z);
+    this._bob(g, 0.35, 0.6, z * 0.7);
+    return g;
+  }
+
+  _cloud(x, z, s, m) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry((0.7 + i * 0.25) * s, 10, 8), m.cloud);
+      p.position.set(i * 0.9 * s - 0.9 * s, (i % 2) * 0.2 * s, 0);
+      g.add(p);
+    }
+    g.position.set(x, 9 + (z % 7), z);
+    this._bob(g, 0.5, 0.4, z);
+    return g;
+  }
+
+  _spire(x, z, s, m) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.9 * s, 3.2 * s, 6), m.rock);
+    body.position.y = 1.6 * s;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 1.1 * s, 6), m.tip);
+    tip.position.y = 3.6 * s;
+    g.add(body, tip);
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + z, r = 1.1 * s;
+      const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.32 * s), m.crystal);
+      c.position.set(Math.cos(a) * r, 0.6 * s, Math.sin(a) * r);
+      g.add(c);
+    }
+    g.position.set(x, 0, z);
+    this._bob(g, 0.15, 1.2, z);
+    return g;
+  }
+
+  _tower(x, z, s, m) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.4 * s, 4.5 * s, 1.4 * s), m.rock);
+    body.position.y = 2.25 * s;
+    g.add(body);
+    for (let i = 0; i < 3; i++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.12 * s, 1.5 * s), i % 2 ? m.a : m.b);
+      strip.position.y = (0.9 + i * 1.3) * s;
+      g.add(strip);
+    }
+    g.position.set(x, 0, z);
+    return g;
+  }
+
+  _ring(x, z, s, m) {
+    const g = new THREE.Group();
+    const r = new THREE.Mesh(new THREE.TorusGeometry(1.1 * s, 0.12 * s, 8, 24), m.a);
+    r.rotation.x = Math.PI / 2.4;
+    g.add(r);
+    g.position.set(x, 2.5 + (z % 3), z);
+    this._bob(g, 0.4, 0.8, z);
+    return g;
+  }
+
+  _monolith(x, z, s, m) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.2 * s, 4 * s, 1.2 * s), m.rock);
+    body.position.y = 2 * s;
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 1.6 * s, 4), m.crystal);
+    spire.position.y = 4.8 * s;
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.3 * s, 0.08 * s, 8, 28), m.halo);
+    halo.position.y = 3 * s;
+    halo.rotation.x = Math.PI / 2;
+    g.add(body, spire, halo);
+    g.userData.halo = halo;
+    g.position.set(x, 0, z);
+    this._bob(g, 0.3, 0.5, z);
+    return g;
+  }
+
+  _arch(z, trimMat) {
+    const g = new THREE.Group();
+    const postMat = M(0x1e293b, 0.35, 0.65);
+    const colGeo = new THREE.BoxGeometry(0.65, 11.5, 0.75);
+    const pL = new THREE.Mesh(colGeo, postMat); pL.position.set(-7.1, 5.7, 0);
+    const pR = new THREE.Mesh(colGeo, postMat); pR.position.set(7.1, 5.7, 0);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.7, 0.85), trimMat);
+    top.position.set(0, 11.6, 0);
+    g.add(pL, pR, top);
+    g.position.set(0, 0, z);
+    return g;
   }
 
   rebuildForWorld(world) {
-    this.worldData = world;
-    const existing = this.chunks.concat(this.arches);
-    existing.forEach((obj) => this.scene.remove(obj));
+    for (const c of this.chunks) this.scene.remove(c);
+    for (const a of this.arches) this.scene.remove(a);
     this.chunks = [];
     this.arches = [];
-
-    const buildingCount = 32;
-    const spanStep = this.loopSpan / buildingCount;
-
-    for (let i = 0; i < buildingCount; i++) {
-      const side = i % 2 === 0 ? 1 : -1;
-      const modelIdx = i % Math.max(1, this.assets.size);
-      const rawModel = this.assets.get(modelIdx);
-      const isSkyscraper = modelIdx < 4;
-      const scale = isSkyscraper ? (10.5 + (i % 3) * 1.8) : (9.5 + (i % 4) * 1.4);
-
-      const group = new THREE.Group();
-      const xPos = side * (16.5 + ((i * 7) % 16));
-      group.position.set(xPos, -3.5, 0);
-
-      const cloned = rawModel ? rawModel.clone() : this.createFallback();
-      cloned.scale.set(scale, scale, scale);
-      cloned.rotation.y = side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
-      cloned.position.set(0, 0.2, 0);
-      group.add(cloned);
-
-      const pierW = isSkyscraper ? 18 : 13;
-      const baseColor = world.id === 'magma' ? 0x1c1917 : world.id === 'neon' ? 0x0f172a : 0x334155;
-      const base = new THREE.Mesh(
-        new THREE.BoxGeometry(pierW, 9, pierW),
-        new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.65, metalness: 0.25 })
-      );
-      base.position.set(0, -4.3, 0);
-      group.add(base);
-
-      group.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = false;
-        }
-      });
-      this.applyTheme(group, world);
-      group.userData = { baseOffset: i * spanStep, type: 'chunk' };
-      this.chunks.push(group);
-      this.scene.add(group);
+    this.worldData = world;
+    const m = {
+      ocean: { rock: M(0x2f8f5b, 0.35, 0.1), cap: M(0x4fd07a, 0.25, 0.05), trunk: M(0x8a5a2b, 0.6), leaf: M(0x2fae5f, 0.3), cloud: M(0xffffff, 0.9, 0) },
+      magma: { rock: M(0x1a1418, 0.85, 0.1), tip: M(0xff5a1a, 0.4, 0, 0xff3a00, 2.2), crystal: M(0xff7a2a, 0.2, 0, 0xff4400, 2.6) },
+      neon: { rock: M(0x0a1024, 0.4, 0.6), a: M(0x00e5ff, 0.2, 0, 0x00e5ff, 2.4), b: M(0xff2ad4, 0.2, 0, 0xff2ad4, 2.4) },
+      skyline: { rock: M(0xeef0ff, 0.25, 0.2), crystal: M(0x9fb0ff, 0.15, 0.3, 0x4455ff, 0.8), halo: M(0xffd24a, 0.2, 0.9, 0xffb020, 1.6) }
+    }[world.id];
+    const trim = M(world.railGlow, 0.2, 0.3, world.railGlow, 2.2);
+    const span = this.loopSpan, step = span / 14;
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 ? 1 : -1;
+      const z = (i >> 1) * step - span / 2;
+      const x = side * (13 + (i % 5) * 4.2);
+      const s = 0.8 + (i % 3) * 0.35;
+      let c;
+      if (world.id === 'ocean') c = i % 4 === 3 ? this._cloud(x, z, s, m) : this._island(x, z, s, m);
+      else if (world.id === 'magma') c = this._spire(x, z, s, m);
+      else if (world.id === 'neon') c = i % 3 === 2 ? this._ring(x, z, s, m) : this._tower(x, z, s, m);
+      else c = this._monolith(x, z, s, m);
+      this.scene.add(c);
+      this.chunks.push(c);
     }
-
-    const railColor = world.railGlow || 0x00e5ff;
-    const trimColor = world.trimColor || 0x1e293b;
-    const postMat = new THREE.MeshStandardMaterial({ color: trimColor, roughness: 0.35, metalness: 0.6 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: railColor });
-
     for (let i = 0; i < 8; i++) {
-      const arch = new THREE.Group();
-      const colGeo = new THREE.BoxGeometry(0.75, 13.4, 0.9);
-      const colL = new THREE.Mesh(colGeo, postMat);
-      colL.position.set(-7.1, 6.5, 0);
-      const colR = new THREE.Mesh(colGeo, postMat);
-      colR.position.set(7.1, 6.5, 0);
-
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.95, 1.1), postMat);
-      beam.position.set(0, 13.3, 0);
-
-      const signBar = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.55, 1.25), glowMat);
-      signBar.position.set(0, 13.3, 0);
-
-      const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 11.8, 1.02), glowMat);
-      stripL.position.set(-6.75, 6.5, 0);
-      const stripR = stripL.clone();
-      stripR.position.x = 6.75;
-
-      arch.add(colL, colR, beam, signBar, stripL, stripR);
-      arch.userData = { baseOffset: i * 35, type: 'arch' };
-      this.arches.push(arch);
-      this.scene.add(arch);
+      const a = this._arch(i * (span / 8) - span / 2, trim);
+      this.scene.add(a);
+      this.arches.push(a);
     }
-  }
-
-  applyTheme(group, world) {
-    const id = world.id;
-    group.traverse((child) => {
-      if (!child.isMesh || !child.material) return;
-      child.material = child.material.clone();
-      if (id === 'neon') {
-        if (child.material.color) child.material.color.lerp(new THREE.Color(0x4c1d95), 0.35);
-        child.material.emissive = new THREE.Color(world.railGlow || 0xe879f9);
-        child.material.emissiveIntensity = 0.25;
-      } else if (id === 'magma') {
-        if (child.material.color) child.material.color.lerp(new THREE.Color(0x292524), 0.45);
-        child.material.emissive = new THREE.Color(0xea580c);
-        child.material.emissiveIntensity = 0.22;
-      } else {
-        if (child.material.envMapIntensity !== undefined) child.material.envMapIntensity = 1.15;
-      }
-    });
-  }
-
-  createFallback() {
-    const group = new THREE.Group();
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 2.2, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4 })
-    );
-    mesh.position.y = 1.1;
-    group.add(mesh);
-    return group;
   }
 
   update(playerDist, dt) {
-    const all = [...this.chunks, ...this.arches];
-    all.forEach((obj) => {
-      const rate = obj.userData.type === 'chunk' ? 0.65 : 1.0;
-      const rel = (((obj.userData.baseOffset - playerDist * rate) % this.loopSpan) + this.loopSpan) % this.loopSpan;
-      obj.position.z = -(playerDist + rel - 26);
-    });
+    this.time += dt;
+    const span = this.loopSpan;
+    const loop = (o) => {
+      const targetRel = ((-o.position.z) - playerDist);
+      if (targetRel < -30) {
+        o.position.z -= span;
+      } else if (targetRel > span) {
+        o.position.z += span;
+      }
+      if (o.userData.halo) o.userData.halo.rotation.z += dt * 1.1;
+      if (o.userData.bob) {
+        const b = o.userData.bob;
+        o.position.y = b.y0 + Math.sin(this.time * b.f + b.ph) * b.a;
+      }
+    };
+    for (let i = 0; i < this.chunks.length; i++) loop(this.chunks[i]);
+    for (let i = 0; i < this.arches.length; i++) loop(this.arches[i]);
   }
 }

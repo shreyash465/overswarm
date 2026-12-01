@@ -14,12 +14,23 @@ import {
 } from './config.js';
 import { sfx } from './audio.js';
 import {
-  loadHDTexture,
-  buildStudioEnvMap,
   createGateLabel,
   createBadgePlaque,
-  createBoostPadTexture,
 } from './textures.js';
+import {
+  createOrbTrooper,
+  createOrbEnemy,
+  animateOrbCharacter,
+  animateEnemyOrb,
+} from './orb_characters.js';
+import {
+  createHazardTextures,
+  buildHurdleMesh,
+  updateHurdles,
+  checkPartialSwarmHurdles,
+  buildPowerupMesh,
+  updatePowerups,
+} from './hurdles.js';
 import { generateLevel, getRunSquadCap } from './levels.js';
 import { cloud } from './cloud.js';
 import { HDUpgradeController } from './hd_upgrade.js';
@@ -61,6 +72,10 @@ class OverswarmApp {
     this.dmgBonus = 0;
     this.champCharge = 0; // 0..100 -> Spawns Gold Titan Champion!
     this.overdriveTimer = 0;
+    this.shieldCharges = 0;
+    this.magnetTimer = 0;
+    this.hurtGrace = 0;
+    this.prevPlayerX = 0;
     this.time = 0;
     this.slowMo = 0;
     this.shake = 0;
@@ -81,7 +96,9 @@ class OverswarmApp {
     this.pickupVisuals = [];
     this.obstacleVisuals = [];
     this.padVisuals = [];
+    this.powerupVisuals = [];
     this.bonusWallVisuals = [];
+    this.texSet = createHazardTextures();
     this.shockwaves = [];
     this.bullets = [];
     this.shards = [];
@@ -423,18 +440,9 @@ class OverswarmApp {
     this.scene.background = skyTex;
     this.scene.fog.color.setHex(world.fogColor);
 
-    this.deckTex = loadHDTexture(world.deckImg, 1.5, 32, true);
-    this.deckBumpTex = loadHDTexture(world.deckBump, 1.5, 32, false);
-    this.deckMat.map = this.deckTex;
-    this.deckMat.bumpMap = this.deckBumpTex;
     this.deckMat.color.setHex(world.deckTint);
     this.deckMat.needsUpdate = true;
 
-    this.waterTex = loadHDTexture(world.underImg, 18, 42, true);
-    this.waterMat.map = this.waterTex;
-    this.waterMat.normalMap = (world.id === 'ocean' || world.id === 'skyline')
-      ? loadHDTexture('assets/tex/tex_water_normal.png', 18, 42, false)
-      : null;
     this.waterMat.color.setHex(world.underTint);
     this.waterMat.emissive.setHex(world.underEmissive);
     this.waterMat.needsUpdate = true;
@@ -450,39 +458,6 @@ class OverswarmApp {
   // GLOSSY CLAY-3D POOLS (Troopers, Gold Champions, Projectiles, Shards, Coins)
   // ════════════════════════════════════════════════════════════════
   initPools() {
-    // High-segment glossy clay-3D geometries for smooth spherical highlights!
-    const torsoGeo = new THREE.CapsuleGeometry(0.25, 0.34, 8, 16);
-    const chestGeo = new THREE.BoxGeometry(0.42, 0.32, 0.34);
-    const packGeo = new THREE.BoxGeometry(0.30, 0.34, 0.20);
-    const headGeo = new THREE.SphereGeometry(0.25, 18, 14);
-    const visorGeo = new THREE.CylinderGeometry(0.245, 0.245, 0.12, 16, 1, false, Math.PI * 0.65, Math.PI * 0.7);
-    const legGeo = new THREE.CapsuleGeometry(0.09, 0.22, 6, 12);
-    const gunBodyGeo = new THREE.BoxGeometry(0.14, 0.16, 0.52);
-    const gunTipGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.22, 10);
-    gunTipGeo.rotateX(Math.PI / 2);
-
-    const clayBlueMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0ea5e9,
-      roughness: 0.22,
-      metalness: 0.18,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.15,
-    });
-    const leadBlueMat = new THREE.MeshPhysicalMaterial({
-      color: 0x0284c7,
-      roughness: 0.20,
-      metalness: 0.25,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.12,
-    });
-    const vestWhiteMat = new THREE.MeshPhysicalMaterial({
-      color: 0xf8fafc,
-      roughness: 0.28,
-      metalness: 0.12,
-      clearcoat: 0.7,
-    });
-    const visorMat = new THREE.MeshBasicMaterial({ color: 0x00f6ff });
-
     this.trooperGunMat = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x0284c7,
@@ -496,98 +471,17 @@ class OverswarmApp {
     this.scene.add(this.trooperPool);
 
     for (let i = 0; i < MAX_VISIBLE_TROOPERS; i++) {
-      const grp = new THREE.Group();
+      const grp = createOrbTrooper(i === 0, false, this.trooperGunMat);
       grp.visible = false;
-
-      const body = new THREE.Mesh(torsoGeo, i === 0 ? leadBlueMat : clayBlueMat);
-      body.position.y = 0.74;
-      body.castShadow = true;
-
-      const vest = new THREE.Mesh(chestGeo, vestWhiteMat);
-      vest.position.set(0, 0.78, -0.03);
-
-      const pack = new THREE.Mesh(packGeo, leadBlueMat);
-      pack.position.set(0, 0.80, 0.22);
-
-      const head = new THREE.Mesh(headGeo, i === 0 ? leadBlueMat : clayBlueMat);
-      head.position.y = 1.30;
-      head.castShadow = true;
-
-      const visor = new THREE.Mesh(visorGeo, visorMat);
-      visor.position.set(0, 1.31, -0.02);
-
-      const legL = new THREE.Mesh(legGeo, leadBlueMat);
-      legL.position.set(-0.12, 0.26, 0);
-      const legR = new THREE.Mesh(legGeo, leadBlueMat);
-      legR.position.set(0.12, 0.26, 0);
-
-      const gunGrp = new THREE.Group();
-      gunGrp.position.set(0.27, 0.80, -0.26);
-      const gunBody = new THREE.Mesh(gunBodyGeo, gunDarkMat);
-      const gunTip = new THREE.Mesh(gunTipGeo, this.trooperGunMat);
-      gunTip.position.z = -0.30;
-      gunGrp.add(gunBody, gunTip);
-
-      grp.add(body, vest, pack, head, visor, legL, legR, gunGrp);
-      grp.userData = { legL, legR, gunGrp };
       this.trooperMeshes.push(grp);
       this.trooperPool.add(grp);
     }
 
-    // GOLD TITAN CHAMPION MESH POOL (up to 4 giant heroic champions at once!)
-    const goldMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfacc15,
-      roughness: 0.20,
-      metalness: 0.68,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.12,
-      emissive: 0xb45309,
-      emissiveIntensity: 0.16,
-    });
-    const goldTrimMat = new THREE.MeshStandardMaterial({
-      color: 0x0ea5e9,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.75,
-      metalness: 0.5,
-      roughness: 0.2,
-    });
+    // GOLD TITAN ORB CHAMPION MESH POOL (up to 4 giant heroic champions at once!)
     this.championMeshes = [];
     for (let i = 0; i < MAX_CHAMPIONS; i++) {
-      const grp = new THREE.Group();
+      const grp = createOrbTrooper(true, true, this.trooperGunMat);
       grp.visible = false;
-
-      const cBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 0.56, 10, 18), goldMat);
-      cBody.position.y = 1.35;
-      cBody.castShadow = true;
-
-      const reactor = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.15, 16), goldTrimMat);
-      reactor.rotation.x = Math.PI / 2;
-      reactor.position.set(0, 1.45, -0.42);
-
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.52), goldMat);
-      pL.position.set(-0.62, 1.72, 0);
-      pL.castShadow = true;
-      const pR = pL.clone();
-      pR.position.x = 0.62;
-
-      const cHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 14), goldMat);
-      cHead.position.y = 2.22;
-      cHead.castShadow = true;
-
-      const cVisor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.24), goldTrimMat);
-      cVisor.position.set(0, 2.24, -0.25);
-
-      const cLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 8, 14), goldMat);
-      cLegL.position.set(-0.22, 0.48, 0);
-      const cLegR = cLegL.clone();
-      cLegR.position.x = 0.22;
-
-      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 1.15, 14), gunDarkMat);
-      cannon.rotation.x = Math.PI / 2;
-      cannon.position.set(0.55, 1.35, -0.62);
-
-      grp.add(cBody, reactor, pL, pR, cHead, cVisor, cLegL, cLegR, cannon);
-      grp.userData = { legL: cLegL, legR: cLegR, cannon };
       this.championMeshes.push(grp);
       this.scene.add(grp);
     }
@@ -749,7 +643,7 @@ class OverswarmApp {
         sfx.click();
         this.mode = 'play';
         this.lastTime = performance.now();
-        if (this.levelData) sfx.playMusic(this.levelData.world.bgm);
+        if (this.levelData) sfx.playWorldMusic(this.levelData.world.id, this.levelData.isBossLevel);
         this.el.scrPause.classList.add('off');
       },
       toggleMute: () => {
@@ -931,6 +825,7 @@ class OverswarmApp {
     this.pickupVisuals = [];
     this.obstacleVisuals = [];
     this.padVisuals = [];
+    this.powerupVisuals = [];
     this.bonusWallVisuals = [];
     this.shockwaves = [];
     this.bullets = [];
@@ -982,17 +877,21 @@ class OverswarmApp {
 
     this.levelData = generateLevel(levelNum);
     this.loadWorldBackdrop(this.levelData.world);
-    sfx.playMusic(this.levelData.isBossLevel ? 'bgm_boss.wav' : this.levelData.world.bgm);
+    sfx.playWorldMusic(this.levelData.world.id, this.levelData.isBossLevel);
 
     this.mode = 'play';
     this.playerDist = 0;
     this.playerX = 0;
+    this.prevPlayerX = 0;
     this.targetX = 0;
     this.weaponTier = 0;
     this.rateBonus = (this.saveData.upgrades.fireRate || 0) * 0.08;
     this.dmgBonus = (this.saveData.upgrades.power || 0) * 0.10;
     this.champCharge = 25; // Start 25% charged so you unleash first Gold Titan fast!
     this.overdriveTimer = 0;
+    this.shieldCharges = 0;
+    this.magnetTimer = 0;
+    this.hurtGrace = 0;
     this.kills = 0;
     this.runCoins = 0;
     this.finishMult = 1;
@@ -1062,10 +961,10 @@ class OverswarmApp {
       this.gateVisuals.push(vis);
     });
 
-    // 2. HD ARMORED CRATES (PNG Armor Texture + Crisp Center Plaque!)
+    // 2. PROCEDURAL ARMORED CRATES (Zero external PNGs!)
     const crateGeo = new THREE.BoxGeometry(2.35, 2.35, 2.35);
-    const goldCrateTex = loadHDTexture('assets/tex/tex_crate.png', 1, 1, true);
-    const purpCrateTex = loadHDTexture('assets/tex/tex_crate_purple.png', 1, 1, true);
+    const goldCrateTex = this.texSet.crateGoldTex;
+    const purpCrateTex = this.texSet.cratePurpleTex;
     const plaqueGeo = new THREE.PlaneGeometry(2.05, 2.05);
 
     ld.crates.forEach((c) => {
@@ -1120,8 +1019,8 @@ class OverswarmApp {
       this.barrelVisuals.push({ data: b, grp, barMat });
     });
 
-    // 4. OVERDRIVE SPEED & RAPID-FIRE FLOOR PADS (like Image 1!)
-    const padTex = createBoostPadTexture();
+    // 4. OVERDRIVE SPEED & RAPID-FIRE FLOOR PADS
+    const padTex = this.texSet.boostTex;
     const padGeo = new THREE.PlaneGeometry(2.8, 2.8);
     const padMat = new THREE.MeshBasicMaterial({ map: padTex, transparent: true });
     ld.boostPads.forEach((pad) => {
@@ -1132,40 +1031,18 @@ class OverswarmApp {
       this.padVisuals.push({ data: pad, mesh });
     });
 
-    // 5. OBSIDIAN BUMPER PILLARS (like Image 1 & 2!)
-    const bumpMat = new THREE.MeshPhysicalMaterial({
-      color: 0x334155,
-      roughness: 0.3,
-      metalness: 0.55,
-      clearcoat: 0.7,
-    });
-    const bumpTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0xc2410c,
-      emissiveIntensity: 0.45,
-    });
+    // 5. PBR 3D HURDLES (Spinning Saws, Spiked Rollers, Pendulum Hammers, Lasers, Walls)
     ld.obstacles.forEach((ob) => {
-      const grp = new THREE.Group();
-      grp.position.set(ob.x, 0, -ob.z);
-      if (ob.kind === 'cylinder') {
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(ob.radius, ob.radius * 1.06, 1.5, 24), bumpMat);
-        cyl.position.y = 0.75;
-        cyl.castShadow = true;
-        cyl.receiveShadow = true;
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(ob.radius * 0.92, 0.08, 8, 24), bumpTrimMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 1.51;
-        grp.add(cyl, ring);
-      } else {
-        const blk = new THREE.Mesh(new THREE.BoxGeometry(ob.radius * 1.5, 1.4, ob.radius * 1.5), bumpMat);
-        blk.position.y = 0.7;
-        blk.rotation.y = Math.PI / 4;
-        blk.castShadow = true;
-        blk.receiveShadow = true;
-        grp.add(blk);
-      }
-      this.levelGroup.add(grp);
-      this.obstacleVisuals.push({ data: ob, grp });
+      const ov = buildHurdleMesh(ob, this.texSet);
+      this.levelGroup.add(ov.grp);
+      this.obstacleVisuals.push(ov);
+    });
+
+    // 5B. TACTICAL POWER-UPS (Shield, Magnet, Hyper Overdrive)
+    (ld.powerups || []).forEach((pu) => {
+      const pv = buildPowerupMesh(pu);
+      this.levelGroup.add(pv.grp);
+      this.powerupVisuals.push(pv);
     });
 
     // 6. WEAPON EVOLUTION PICKUPS
@@ -1292,7 +1169,7 @@ class OverswarmApp {
 
     if (isFort) {
       // Towering Armored Red Bastion Fortress with Roof Cannon & Flag!
-      const fortTex = loadHDTexture('assets/tex/tex_fortress.png', 2, 2, true);
+      const fortTex = this.texSet.fortressTex;
       const fortMat = new THREE.MeshPhysicalMaterial({
         color: 0xdc2626,
         map: fortTex,
@@ -1334,53 +1211,14 @@ class OverswarmApp {
       grp.add(base, door, portalGlow, roofRim, turret, barrel, pole, flag);
       units.push(turret);
     } else {
-      const eBodyGeo = new THREE.CapsuleGeometry(0.25, 0.34, 8, 14);
-      const eHeadGeo = new THREE.SphereGeometry(0.24, 16, 12);
-      const hornGeo = new THREE.ConeGeometry(0.08, 0.24, 8);
-      const eEyeGeo = new THREE.SphereGeometry(0.055, 8, 6);
-
       const visCount = isBoss ? 1 : Math.min(e.count, 34);
       const scale = isBoss ? 4.1 : isBrute ? 1.85 : 1.02;
 
       for (let i = 0; i < visCount; i++) {
-        const u = new THREE.Group();
-        const b = new THREE.Mesh(eBodyGeo, unitMat);
-        b.position.y = 0.74;
-        b.castShadow = true;
-
-        const h = new THREE.Mesh(eHeadGeo, unitMat);
-        h.position.y = 1.28;
-        h.castShadow = true;
-
-        // Cute Devil Horns
-        const hL = new THREE.Mesh(hornGeo, hornMat);
-        hL.position.set(-0.16, 1.48, 0);
-        hL.rotation.z = 0.45;
-        const hR = new THREE.Mesh(hornGeo, hornMat);
-        hR.position.set(0.16, 1.48, 0);
-        hR.rotation.z = -0.45;
-
-        const eyeL = new THREE.Mesh(eEyeGeo, eyeMat);
-        eyeL.position.set(-0.09, 1.29, 0.21);
-        const eyeR = eyeL.clone();
-        eyeR.position.x = 0.09;
-
-        u.add(b, h, hL, hR, eyeL, eyeR);
-
-        if (isBoss) {
-          const padGeo = new THREE.BoxGeometry(0.36, 0.36, 0.58);
-          const goldMat = new THREE.MeshPhysicalMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.2, clearcoat: 0.8 });
-          const padL = new THREE.Mesh(padGeo, goldMat);
-          padL.position.set(-0.44, 0.96, 0.08);
-          const padR = padL.clone();
-          padR.position.x = 0.44;
-          u.add(padL, padR);
-        }
-
-        const r = visCount === 1 ? 0 : 0.44 * Math.sqrt(i + 0.5);
+        const u = createOrbEnemy(e.type, unitColor, scale);
+        const r = visCount === 1 ? 0 : 0.48 * Math.sqrt(i + 0.5);
         const a = i * 2.39996;
         u.position.set(Math.cos(a) * r * (isBrute ? 1.3 : 1), 0, Math.sin(a) * r);
-        u.scale.setScalar(scale);
         grp.add(u);
         units.push(u);
       }
@@ -1542,6 +1380,7 @@ class OverswarmApp {
     const n = this.trooperData.length;
     const maxR = Math.max(1, 0.44 * Math.sqrt(Math.max(1, n)));
     const xFit = maxR > 3.9 ? 3.9 / maxR : 1.0;
+    const bankX = (this.playerX - (this.prevPlayerX || 0)) * 12;
 
     for (let i = 0; i < n; i++) {
       const td = this.trooperData[i];
@@ -1550,46 +1389,28 @@ class OverswarmApp {
       td.phase += dt * 13.5;
       if (td.pop > 0) td.pop = Math.max(0, td.pop - dt * 3.8);
       if (td.recoil > 0) td.recoil = Math.max(0, td.recoil - dt * 8.0);
+      td.deflectX = (td.deflectX || 0) * Math.max(0, 1 - dt * 10);
 
       const ox = Math.cos(td.angle) * td.radius * xFit;
       const oz = Math.sin(td.angle) * td.radius * 0.92;
-      let wx = this.playerX + ox;
+      let wx = this.playerX + ox + td.deflectX;
       const wz = -this.playerDist + oz;
 
-      // Liquid mob obstacle channeling around Obsidian Bumpers!
-      for (const ob of this.obstacleVisuals) {
-        const dz = (-wz) - ob.data.z;
-        const dx = wx - ob.data.x;
-        const r = ob.data.radius + 0.35;
-        if (Math.abs(dz) < r && Math.abs(dx) < r) {
-          const push = (r - Math.abs(dx)) * (dx >= 0 ? 1 : -1);
-          wx += push * 0.85;
-        }
-      }
       wx = Math.max(-BRIDGE_HALF + 0.35, Math.min(BRIDGE_HALF - 0.35, wx));
 
-      const stride = Math.sin(td.phase);
-      const bob = Math.abs(stride) * 0.11;
       const popScale = td.pop > 0 ? 1 + Math.sin(td.pop * Math.PI) * 0.45 : 1;
-
-      mesh.position.set(wx, bob, wz);
+      mesh.position.set(wx, 0, wz);
       mesh.scale.setScalar(popScale);
-
-      const { legL, legR, gunGrp } = mesh.userData;
-      legL.rotation.x = stride * 0.65;
-      legR.rotation.x = -stride * 0.65;
-      gunGrp.position.z = -0.26 + td.recoil * 0.14;
+      animateOrbCharacter(mesh, dt, td.phase, td.recoil, bankX);
     }
 
-    // Update Gold Titan Champions marching right ahead of swarm
+    // Update Gold Titan Orb Champions marching right ahead of swarm
     for (let c = 0; c < this.champions.length; c++) {
       const ch = this.champions[c];
       ch.phase += dt * 9.0;
-      const stride = Math.sin(ch.phase);
       const wx = Math.max(-BRIDGE_HALF + 0.7, Math.min(BRIDGE_HALF - 0.7, this.playerX + ch.ox));
-      ch.mesh.position.set(wx, Math.abs(stride) * 0.14, -this.playerDist + ch.oz);
-      ch.mesh.userData.legL.rotation.x = stride * 0.55;
-      ch.mesh.userData.legR.rotation.x = -stride * 0.55;
+      ch.mesh.position.set(wx, 0, -this.playerDist + ch.oz);
+      animateOrbCharacter(ch.mesh, dt, ch.phase, 0, bankX);
     }
   }
 
@@ -1841,6 +1662,9 @@ class OverswarmApp {
     if (this.overdriveTimer > 0) {
       this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     }
+    if (this.magnetTimer > 0) {
+      this.magnetTimer = Math.max(0, this.magnetTimer - dt);
+    }
 
     const keyMove = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
     if (keyMove !== 0) {
@@ -1849,7 +1673,11 @@ class OverswarmApp {
         Math.min(BRIDGE_HALF, this.targetX + keyMove * 11.5 * dt)
       );
     }
+    this.prevPlayerX = this.playerX;
     this.playerX += (this.targetX - this.playerX) * Math.min(1, dt * 16);
+
+    updateHurdles(this.obstacleVisuals, dt, this.time);
+    updatePowerups(this, dt, sfx);
 
     const boostMult = this.overdriveTimer > 0 ? 1.35 : 1.0;
     const forwardSpeed = (14.4 + Math.min(this.levelData.levelNum, 20) * 0.22) * boostMult;
@@ -2194,6 +2022,11 @@ class OverswarmApp {
           this.el.bossFill.style.width = Math.max(0, (e.currentLeadHp / e.hpPerUnit) * 100) + '%';
         }
       }
+      if (e.type !== 'fortress' && ev.units) {
+        for (let ui = 0; ui < ev.units.length; ui++) {
+          animateEnemyOrb(ev.units[ui], this.time, ui, e.type === 'boss');
+        }
+      }
 
       if (e.hitFlash > 0) {
         e.hitFlash -= dt;
@@ -2290,6 +2123,8 @@ class OverswarmApp {
     });
 
     this.updateTrooperVisuals(dt);
+    checkPartialSwarmHurdles(this, dt, sfx);
+    if (this.mode !== 'play') return;
     this.updateEnvironmentScrolling(dt);
     if (this.hd) this.hd.update(dt);
     this.updateParticlesAndCoins(dt);
@@ -2371,7 +2206,7 @@ class OverswarmApp {
         continue;
       }
       const distGap = Math.abs(c.dist - this.playerDist);
-      if (distGap < 18) c.magnet = true;
+      if (distGap < (this.magnetTimer > 0 ? 48 : 18)) c.magnet = true;
       if (c.magnet) {
         c.x += (this.playerX - c.x) * Math.min(1, dt * 11);
         c.dist += (this.playerDist - c.dist) * Math.min(1, dt * 11);
@@ -2461,6 +2296,25 @@ class OverswarmApp {
     const ratePct = Math.round((1 + this.rateBonus) * (this.overdriveTimer > 0 ? 185 : 100));
     const dmgPct = Math.round((1 + this.dmgBonus) * 100);
     this.el.hudWeaponStats.textContent = `RATE ${ratePct}% · DMG ${dmgPct}%`;
+
+    const bs = document.getElementById('buff-shield');
+    const bo = document.getElementById('buff-overdrive');
+    const bm = document.getElementById('buff-magnet');
+    if (bs) {
+      bs.style.display = this.shieldCharges > 0 ? 'flex' : 'none';
+      const n = document.getElementById('buff-shield-n');
+      if (n) n.textContent = this.shieldCharges;
+    }
+    if (bo) {
+      bo.style.display = this.overdriveTimer > 0 ? 'flex' : 'none';
+      const s = document.getElementById('buff-overdrive-s');
+      if (s) s.textContent = `${this.overdriveTimer.toFixed(1)}s`;
+    }
+    if (bm) {
+      bm.style.display = this.magnetTimer > 0 ? 'flex' : 'none';
+      const s = document.getElementById('buff-magnet-s');
+      if (s) s.textContent = `${this.magnetTimer.toFixed(1)}s`;
+    }
   }
 
   showBanner(text, color = '#ffffff') {

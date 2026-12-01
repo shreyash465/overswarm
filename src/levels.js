@@ -30,7 +30,9 @@ export function generateLevel(levelNum) {
     hitsPerStep: shootable ? 2 : 0, hits: 0, kind, oscillate, passed: false
   });
 
-  const gates = [], crates = [], barrels = [], enemies = [], pickups = [], obstacles = [], boostPads = [], bonusWalls = [];
+  const gates = [], crates = [], barrels = [], enemies = [], pickups = [], obstacles = [], boostPads = [], bonusWalls = [], powerups = [];
+  const HURDLE_KINDS = ['saw', 'roller', 'hammer', 'laser', 'wall'];
+  const POWERUP_KINDS = ['shield', 'magnet', 'overdrive'];
 
   const starterHp = Math.round(5 + Math.min(lv, 30) * 1.1 + Math.max(0, lv - 30) * 0.8);
   crates.push({ z: 24, x: 0, width: 2.5, hp: starterHp, maxHp: starterHp, reward: 'coins', coins: 15 + Math.floor(lv * 0.6), broken: false });
@@ -95,15 +97,29 @@ export function generateLevel(levelNum) {
         crates.push({ z: z + 7, x: -Math.sign(ex || 1) * (1.8 + rng() * 2.2), width: 2.35, hp, maxHp: hp, reward: isWep ? 'weapon' : 'coins', coins: 20 + lv * 2, broken: false });
       }
       z += 29 + rng() * 11;
-    } else if (roll < 0.80) {
-      obstacles.push({ z, x: (rng() - 0.5) * 5, kind: rng() < 0.6 ? 'cylinder' : 'diamond', radius: 0.85 + rng() * 0.35 });
+    } else if (roll < 0.86) {
+      const hKind = HURDLE_KINDS[Math.floor(rng() * HURDLE_KINDS.length)];
+      const hx = hKind === 'laser' ? (rng() < 0.5 ? -1.8 : 1.8) : (rng() - 0.5) * 6.4;
+      obstacles.push({
+        z,
+        x: hx,
+        baseX: hx,
+        kind: hKind,
+        radius: 0.9 + rng() * 0.3,
+        moveAmp: hKind === 'saw' ? 2.1 + rng() * 1.1 : 0,
+        moveSpeed: 1.8 + rng() * 1.1,
+        phase: rng() * Math.PI * 2,
+      });
       if (rng() < 0.45) {
-        boostPads.push({ z: z + 5, x: (rng() - 0.5) * 5, used: false });
+        boostPads.push({ z: z + 5, x: -Math.sign(hx || 1) * (1.8 + rng() * 2.0), used: false });
+      } else if (rng() < 0.55) {
+        const pk = POWERUP_KINDS[Math.floor(rng() * POWERUP_KINDS.length)];
+        powerups.push({ z: z + 5, x: -Math.sign(hx || 1) * (1.6 + rng() * 2.2), kind: pk, collected: false });
       } else if (weaponDropsPlaced < 3) {
         weaponDropsPlaced++;
         pickups.push({ z: z + 5, x: (rng() - 0.5) * 5, collected: false });
       }
-      z += 25 + rng() * 8;
+      z += 23 + rng() * 7;
     } else {
       const x1 = (rng() - 0.5) * 6;
       const x2 = (rng() - 0.5) * 6;
@@ -111,8 +127,28 @@ export function generateLevel(levelNum) {
       const hp2 = Math.round(8 + difficulty * 3.8);
       crates.push({ z, x: x1, width: 2.35, hp: hp1, maxHp: hp1, reward: 'coins', coins: 15 + Math.floor(lv * 0.5), broken: false });
       crates.push({ z: z + 7, x: x2, width: 2.35, hp: hp2, maxHp: hp2, reward: 'coins', coins: 15 + Math.floor(lv * 0.5), broken: false });
-      z += 25 + rng() * 8;
+      if (rng() < 0.6) {
+        const pk = POWERUP_KINDS[Math.floor(rng() * POWERUP_KINDS.length)];
+        powerups.push({ z: z + 3.5, x: -Math.sign(x1 || 1) * 2.4, kind: pk, collected: false });
+      }
+      z += 24 + rng() * 8;
     }
+  }
+
+  // Ensure every stage always has at least 2 varied interactive hurdles & 1 powerup!
+  if (obstacles.length < 2 && length > 160) {
+    obstacles.push({
+      z: 96, x: 0, baseX: 0, kind: HURDLE_KINDS[lv % HURDLE_KINDS.length],
+      radius: 1.0, moveAmp: 2.3, moveSpeed: 2.1, phase: 0.4,
+    });
+    obstacles.push({
+      z: Math.min(length - 100, 168), x: (lv % 2 === 0 ? -2.2 : 2.2), baseX: (lv % 2 === 0 ? -2.2 : 2.2),
+      kind: HURDLE_KINDS[(lv + 2) % HURDLE_KINDS.length],
+      radius: 1.0, moveAmp: 2.0, moveSpeed: 2.3, phase: 1.7,
+    });
+  }
+  if (powerups.length === 0) {
+    powerups.push({ z: 62, x: 2.4, kind: POWERUP_KINDS[lv % POWERUP_KINDS.length], collected: false });
   }
 
   const bossZ = length - 56;
@@ -132,5 +168,5 @@ export function generateLevel(levelNum) {
     });
   }
 
-  return { levelNum: lv, world, worldIdx, stageInWorld, isBossLevel, length, finishZ, gates, crates, barrels, enemies, pickups, obstacles, boostPads, bonusWalls };
+  return { levelNum: lv, world, worldIdx, stageInWorld, isBossLevel, length, finishZ, gates, crates, barrels, enemies, pickups, obstacles, boostPads, powerups, bonusWalls };
 }

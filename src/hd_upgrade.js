@@ -3,169 +3,112 @@ import { createUltraPostFX } from './postfx_ultra.js';
 import { VFXManager } from './vfx.js';
 import { SceneryManager } from './scenery.js';
 import { WorldAtmosphere } from './world_atmosphere.js';
-import { EntityUpgrader } from './entity_upgraders.js';
-import { preloadCoreModels, loadHDRIEnv } from './assets3d.js';
 import { createAnimatedSurfaceMaterial, updateAnimatedSurface } from './water_shader.js';
-import { loadHDTexture } from './textures.js';
 import { PerformanceGovernor } from './perf_optimizer.js';
+
+function makeDeckMaps(worldId) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  const pal = {
+    ocean: { bg: '#1e293b', seam: '#0f172a', glow: '#38bdf8', hi: '#475569' },
+    magma: { bg: '#291512', seam: '#120705', glow: '#fb923c', hi: '#572820' },
+    neon: { bg: '#111033', seam: '#07061a', glow: '#e879f9', hi: '#2a2468' },
+    skyline: { bg: '#334155', seam: '#1e293b', glow: '#7dd3fc', hi: '#64748b' },
+  }[worldId] || { bg: '#1e293b', seam: '#0f172a', glow: '#38bdf8', hi: '#475569' };
+
+  g.fillStyle = pal.bg;
+  g.fillRect(0, 0, 512, 512);
+  g.fillStyle = pal.hi;
+  for (let y = 16; y < 512; y += 64) {
+    for (let x = 16; x < 512; x += 128) {
+      g.fillRect(x, y, 108, 44);
+    }
+  }
+  g.strokeStyle = pal.seam;
+  g.lineWidth = 4;
+  for (let y = 0; y <= 512; y += 64) {
+    g.beginPath(); g.moveTo(0, y); g.lineTo(512, y); g.stroke();
+  }
+  for (let x = 0; x <= 512; x += 128) {
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 512); g.stroke();
+  }
+  g.fillStyle = pal.glow;
+  g.globalAlpha = 0.65;
+  g.fillRect(10, 0, 5, 512);
+  g.fillRect(497, 0, 5, 512);
+  g.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.5, 32);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
 
 export class HDUpgradeController {
   constructor(app) {
     this.app = app;
-    this.sceneryReady = false;
-    this.modelsReady = false;
+    this.sceneryReady = true;
+    this.modelsReady = true;
     this.currentWorld = null;
     this.shaderWaterMat = null;
-    this.pbrCache = {};
+    this.deckTexCache = {};
 
     this.postfx = createUltraPostFX(app.renderer, app.scene, app.camera);
     this.vfx = new VFXManager(app.scene);
     this.scenery = new SceneryManager(app.scene);
     this.atmosphere = new WorldAtmosphere(app.scene);
-    this.upgrader = new EntityUpgrader();
     this.perf = new PerformanceGovernor(app.renderer, app.scene, this.postfx, this.atmosphere);
-
-    this.bootstrapAssets();
-  }
-
-  async bootstrapAssets() {
-    const results = await Promise.allSettled([
-      this.scenery.preloadWorldAssets(),
-      preloadCoreModels(),
-      this.upgrader.preloadAll()
-    ]);
-
-    if (results[0].status === 'fulfilled') {
-      this.sceneryReady = true;
-      if (this.app.silhouetteMeshes) {
-        this.app.silhouetteMeshes.forEach(m => m.visible = false);
-      }
-      if (this.currentWorld) {
-        this.scenery.rebuildForWorld(this.currentWorld);
-      }
-    }
-
-    if (results[1].status === 'fulfilled' && results[2].status === 'fulfilled') {
-      this.modelsReady = true;
-      this.upgrader.upgradeTrooperPools(this.app);
-      this.upgrader.upgradeLevelVisuals(this.app);
-    }
+    if (app.silhouetteMeshes) app.silhouetteMeshes.forEach((m) => (m.visible = false));
   }
 
   applyWorld(world) {
     this.currentWorld = world;
     this.postfx.setWorldBloom(world.id);
-    this.atmosphere.applyWorld(world);
-
-    if (this.sceneryReady) {
-      this.scenery.rebuildForWorld(world);
-    }
+    this.atmosphere.applyWorld(world, this.app.renderer);
+    this.scenery.rebuildForWorld(world);
 
     if (this.app.waterMesh) {
       if (!this.shaderWaterMat) {
         this.shaderWaterMat = createAnimatedSurfaceMaterial(world.id);
-        if (this.app.waterMesh.geometry) {
-          const geo = this.app.waterMesh.geometry;
-          if (geo.parameters && geo.parameters.widthSegments === 1 && geo.parameters.heightSegments === 1) {
-            const newGeo = new THREE.PlaneGeometry(360, 320, 32, 32);
-            this.app.waterMesh.geometry.dispose();
-            this.app.waterMesh.geometry = newGeo;
-          }
+        const geo = this.app.waterMesh.geometry;
+        if (geo?.parameters?.widthSegments === 1) {
+          this.app.waterMesh.geometry = new THREE.PlaneGeometry(360, 320, 28, 28);
+          geo.dispose();
         }
       }
       this.app.waterMesh.material = this.shaderWaterMat;
       updateAnimatedSurface(this.shaderWaterMat, this.app.time || 0, this.app.playerDist || 0, world.id);
     }
 
-    const prefixMap = {
-      'ocean': 'blue_metal_plate',
-      'skyline': 'asphalt_pit_lane',
-      'magma': 'aerial_rocks_04',
-      'neon': 'box_profile_metal_sheet'
-    };
-    const prefix = prefixMap[world.id] || 'blue_metal_plate';
-    const basePath = `assets/tex/pbr4k/${prefix}`;
-
     if (this.app.deckMat) {
-      const diffTex = loadHDTexture(`${basePath}_diff.jpg`, 1.5, 32, true);
-      const norTex = loadHDTexture(`${basePath}_nor.jpg`, 1.5, 32, false);
-      const roughTex = loadHDTexture(`${basePath}_rough.jpg`, 1.5, 32, false);
-      this.app.deckMat.map = diffTex;
-      this.app.deckMat.normalMap = norTex;
-      this.app.deckMat.roughnessMap = roughTex;
+      if (!this.deckTexCache[world.id]) this.deckTexCache[world.id] = makeDeckMaps(world.id);
+      const tex = this.deckTexCache[world.id];
+      this.app.deckMat.map = tex;
       this.app.deckMat.bumpMap = null;
-      this.app.deckMat.color.setHex(0xffffff);
-      this.app.deckMat.roughness = 0.72;
-      this.app.deckMat.metalness = 0.28;
+      this.app.deckMat.normalMap = null;
+      this.app.deckMat.roughness = 0.42;
+      this.app.deckMat.metalness = 0.38;
       this.app.deckMat.envMapIntensity = 1.25;
+      this.app.deckMat.color.setHex(0xffffff);
       this.app.deckMat.needsUpdate = true;
-      this.app.deckTex = diffTex;
+      this.app.deckTex = tex;
     }
-
-    if (this.app.trimMat) {
-      this.app.trimMat.map = loadHDTexture('assets/tex/pbr4k/anti_slip_concrete_diff.jpg', 1, 32, true);
-      this.app.trimMat.normalMap = loadHDTexture('assets/tex/pbr4k/anti_slip_concrete_nor.jpg', 1, 32, false);
-      this.app.trimMat.needsUpdate = true;
-    }
-
-    const hdriMap = {
-      'ocean': 'sky_ocean_4k.hdr',
-      'skyline': 'sky_skyline_4k.hdr',
-      'magma': 'sky_magma_4k.hdr',
-      'neon': 'sky_neon_4k.hdr'
-    };
-    const hdriUrl = `assets/hdri/${hdriMap[world.id] || 'sky_ocean_4k.hdr'}`;
-    loadHDRIEnv(this.app.renderer, hdriUrl).then(res => {
-      if (!res) return;
-      this.app.scene.environment = res.envTex;
-      this.app.scene.background = res.bgTex;
-      this.app.scene.backgroundBlurriness = 0.04;
-      this.app.scene.backgroundIntensity = 0.82;
-      this.app.renderer.toneMappingExposure = 0.92;
-    });
+    this.app.renderer.toneMappingExposure = 1.02;
   }
 
-  onLevelBuilt() {
-    this.upgrader.upgradeLevelVisuals(this.app);
-  }
+  onLevelBuilt() {}
 
   update(dt) {
-    if (this.sceneryReady) {
-      this.scenery.update(this.app.playerDist, dt);
-    }
+    this.scenery.update(this.app.playerDist, dt);
     this.vfx.update(dt, this.app.camera);
     this.atmosphere.update(this.app.playerDist, dt);
-    this.upgrader.updateMixers(dt, this.app.playerDist);
     if (this.perf) this.perf.tick(dt);
-
-    if (this.app.trooperMeshes) {
-      this.app.trooperMeshes.slice(0, 14).forEach(m => {
-        if (m.visible && m.userData.rigMixer) {
-          m.userData.rigMixer.update(dt * 1.15);
-        }
-      });
-    }
-    if (this.app.championMeshes) {
-      this.app.championMeshes.forEach(m => {
-        if (m.visible && m.userData.rigMixer) {
-          m.userData.rigMixer.update(dt * 1.15);
-        }
-      });
-    }
-
     if (this.shaderWaterMat) {
       updateAnimatedSurface(this.shaderWaterMat, this.app.time || 0, this.app.playerDist || 0, this.currentWorld ? this.currentWorld.id : 'ocean');
     }
-
-    if (this.app.deckMat && this.app.deckTex) {
-      if (this.app.deckMat.normalMap) {
-        this.app.deckMat.normalMap.offset.copy(this.app.deckTex.offset);
-      }
-      if (this.app.deckMat.roughnessMap) {
-        this.app.deckMat.roughnessMap.offset.copy(this.app.deckTex.offset);
-      }
-    }
-
     this.postfx.setOverdrive(this.app.overdriveTimer > 0 ? 1 : 0);
   }
 
@@ -173,13 +116,8 @@ export class HDUpgradeController {
     this.atmosphere.updateCameraFeel(this.app.camera, this.app.dirLight, this.app.playerX, this.app.targetX, this.app.playerDist, this.app.overdriveTimer, dt);
   }
 
-  render(dt) {
-    this.postfx.render(dt);
-  }
-
-  resize(w, h) {
-    this.postfx.resize(w, h);
-  }
+  render(dt) { this.postfx.render(dt); }
+  resize(w, h) { this.postfx.resize(w, h); }
 
   onExplosion(x, z) {
     this.vfx.spawnRing(x, 0.15, -z, 0xff5722, 8.5, 0.5);
