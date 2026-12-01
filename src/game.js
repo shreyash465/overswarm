@@ -28,6 +28,7 @@ import {
   createHazardTextures,
   buildHurdleMesh,
   updateHurdles,
+  updateSquishes,
   checkPartialSwarmHurdles,
   buildPowerupMesh,
   updatePowerups,
@@ -36,7 +37,7 @@ import { generateLevel, getRunSquadCap } from './levels.js';
 import { cloud } from './cloud.js';
 import { HDUpgradeController } from './hd_upgrade.js';
 
-const MAX_VISIBLE_TROOPERS = 36;
+const MAX_VISIBLE_TROOPERS = 100;
 const MAX_CHAMPIONS = 4;
 const MAX_BULLETS = 380;
 const MAX_SHARDS = 300;
@@ -100,6 +101,7 @@ class OverswarmApp {
     this.powerupVisuals = [];
     this.bonusWallVisuals = [];
     this.texSet = createHazardTextures();
+    this.squishes = [];
     this.shockwaves = [];
     this.bullets = [];
     this.shards = [];
@@ -803,6 +805,15 @@ class OverswarmApp {
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') this.keys.left = false;
       if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') this.keys.right = false;
     });
+
+    const unlockMenuAudio = () => {
+      sfx.ensure();
+      if (this.mode === 'menu' && !this.saveData.muted && !sfx.timerID) {
+        sfx.playWorldMusic('menu', false);
+      }
+    };
+    window.addEventListener('pointerdown', unlockMenuAudio, { passive: true });
+    window.addEventListener('keydown', unlockMenuAudio, { passive: true });
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -828,6 +839,8 @@ class OverswarmApp {
     this.padVisuals = [];
     this.powerupVisuals = [];
     this.bonusWallVisuals = [];
+    (this.squishes || []).forEach((s) => this.scene.remove(s.orb, s.splat));
+    this.squishes = [];
     this.shockwaves = [];
     this.bullets = [];
     this.shards = [];
@@ -838,7 +851,7 @@ class OverswarmApp {
   setupMenuShowcase() {
     this.clearLevelVisuals();
     this.mode = 'menu';
-    sfx.stopMusic();
+    if (!this.saveData.muted) sfx.playWorldMusic('menu', false);
     this.loadWorldBackdrop(this.getCurrentWorld());
     this.playerDist = 0;
     this.playerX = 0;
@@ -1650,6 +1663,7 @@ class OverswarmApp {
     }
 
     if (this.mode !== 'play') {
+      updateSquishes(this, rawDt);
       this.updateParticlesAndCoins(rawDt);
       return;
     }
@@ -2125,6 +2139,7 @@ class OverswarmApp {
 
     this.updateTrooperVisuals(dt);
     checkPartialSwarmHurdles(this, dt, sfx);
+    updateSquishes(this, dt);
     if (this.mode !== 'play') return;
     this.updateEnvironmentScrolling(dt);
     if (this.hd) this.hd.update(dt);
