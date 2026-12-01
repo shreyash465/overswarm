@@ -1,0 +1,9 @@
+node_modules/
+releases/
+android-app/
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+*.map
