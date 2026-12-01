@@ -14,6 +14,7 @@ import {
 } from './config.js';
 import { sfx } from './audio.js';
 import {
+  buildStudioEnvMap,
   createGateLabel,
   createBadgePlaque,
 } from './textures.js';
