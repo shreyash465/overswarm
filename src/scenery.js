@@ -133,7 +133,7 @@ export class SceneryManager {
       neon: { rock: M(0x0a1024, 0.4, 0.6), a: M(0x00e5ff, 0.2, 0, 0x00e5ff, 2.4), b: M(0xff2ad4, 0.2, 0, 0xff2ad4, 2.4) },
       skyline: { rock: M(0xeef0ff, 0.25, 0.2), crystal: M(0x9fb0ff, 0.15, 0.3, 0x4455ff, 0.8), halo: M(0xffd24a, 0.2, 0.9, 0xffb020, 1.6) }
     }[world.id];
-    const trim = M(world.railGlow, 0.2, 0.3, world.railGlow, 2.2);
+    const trim = M(world.railGlow, 0.25, 0.4, world.railGlow, 0.65);
     const span = this.loopSpan, step = span / 14;
     for (let i = 0; i < 28; i++) {
       const side = i % 2 ? 1 : -1;

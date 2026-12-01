@@ -62,6 +62,7 @@ class SoundEngine {
     this.tone(880 - tier * 120, .09, 'square', .05, 220);
     this.noise(.05, .03, 'highpass', 3000);
   }
+  shoot(tier = 0) { this.shot(tier); }
   enemyDie(boss = false) {
     this.tone(300, .25, 'sawtooth', .08, 60);
     this.noise(.2, .06, 'bandpass', 800);
@@ -77,6 +78,7 @@ class SoundEngine {
   crateHit() { this.tone(180, .08, 'square', .06, 120); this.noise(.06, .04, 'bandpass', 1500); }
   crateBreak() { this.noise(.25, .08, 'bandpass', 900); this.tone(140, .2, 'sawtooth', .06, 70); }
   explosion() { this.noise(.5, .12, 'lowpass', 600); this.tone(90, .4, 'sawtooth', .1, 40); }
+  boom() { this.explosion(); }
   champion() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, .2, 'triangle', .07, null, i * .09)); }
   clash() { this.tone(600, .1, 'square', .06, 300); this.noise(.1, .05, 'highpass', 2000); }
   coin() { this.tone(988, .08, 'sine', .06); this.tone(1319, .12, 'sine', .06, null, .06); }
